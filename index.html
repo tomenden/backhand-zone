@@ -5,8 +5,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#0e1420" />
     <title>Backhand Zone: one-handed backhand fundamentals</title>
-    <script type="module" crossorigin src="/backhand-zone/assets/index-CSPmWd6S.js"></script>
-    <link rel="stylesheet" crossorigin href="/backhand-zone/assets/index-DtB7mTm5.css">
+    <link rel="preload" href="/backhand-zone/models/player.glb" as="fetch" crossorigin />
+    <script type="module" crossorigin src="/backhand-zone/assets/index-Cogc9jrJ.js"></script>
+    <link rel="stylesheet" crossorigin href="/backhand-zone/assets/index-Bl1nHxcn.css">
   </head>
   <body>
     <header class="top">
@@ -27,7 +28,7 @@
 
     <main>
       <section id="model" class="viewer-section">
-        <div class="viewer">
+        <div class="viewer loading">
           <canvas id="stage"></canvas>
           <div class="cue-overlay">
             <div class="phase-name" id="phaseName">Ready &amp; split</div>
