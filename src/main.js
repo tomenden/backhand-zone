@@ -10,6 +10,7 @@ const stage = createScene($('stage'));
 const minis = createMiniClips(stage);
 const gripViewer = mountGripViewer($('gripStage'));
 window.__bz = { gripViewer, stage };
+stage.human.ready.finally(() => document.querySelector('.viewer').classList.remove('loading'));
 
 let stageVisible = true;
 new IntersectionObserver(([e]) => (stageVisible = e.isIntersecting)).observe($('stage'));

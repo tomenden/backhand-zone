@@ -151,19 +151,3 @@ export function createHand({ forearm = false, markers = false } = {}) {
   };
   return { group: hand, knuckle, setOpacity };
 }
-
-// Simple relaxed left hand (mitten with thumb), along local +Y.
-export function createMitten() {
-  const skin = new THREE.MeshStandardMaterial({ color: SKIN, roughness: 0.6 });
-  const g = new THREE.Group();
-  const palm = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14), skin);
-  palm.scale.set(0.042, 0.06, 0.022);
-  palm.position.y = 0.045;
-  palm.castShadow = true;
-  g.add(palm);
-  const thumb = new THREE.Mesh(new THREE.CapsuleGeometry(0.01, 0.035, 4, 8), skin);
-  thumb.position.set(0.035, 0.03, -0.01);
-  thumb.rotation.z = -0.7;
-  g.add(thumb);
-  return g;
-}

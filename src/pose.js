@@ -5,14 +5,14 @@
 import * as THREE from 'three';
 
 export const DIM = {
-  thigh: 0.44,
-  shin: 0.44,
-  ankle: 0.07,
-  spine: 0.47,
-  hipHalf: 0.1,
-  shoulderHalf: 0.19,
-  upperArm: 0.3,
-  forearm: 0.31, // includes the hand up to the grip
+  thigh: 0.427,
+  shin: 0.443,
+  ankle: 0.072,
+  spine: 0.40, // matched to the MPFB rig (hip joint to shoulder joint minus the 5 cm hip drop)
+  hipHalf: 0.108,
+  shoulderHalf: 0.2,
+  upperArm: 0.252,
+  forearm: 0.33, // includes the hand up to the grip
   racketHandToHead: 0.45,
   racketHandToThroat: 0.22,
 };
@@ -24,13 +24,19 @@ export const KEYS = [
   { // ready
     t: 0.0, pelvis: v(0, 0.92, 0), pelvisYaw: 0, chestYaw: 0, lean: 14,
     lf: v(-0.28, 0, 0), lfYaw: 0, rf: v(0.28, 0, 0), rfYaw: 0,
-    rh: v(0.03, 1.04, -0.38), racketDir: v(-0.1, 0.55, -0.83), racketNormal: v(1, 0, 0),
+    rh: v(0.03, 1.04, -0.44), racketDir: v(-0.1, 0.55, -0.83), racketNormal: v(1, 0, 0),
     lh: 'throat',
   },
   { // split step landing
     t: 0.3, pelvis: v(0, 0.85, 0), pelvisYaw: 0, chestYaw: 4, lean: 16,
     lf: v(-0.33, 0, 0), lfYaw: -5, rf: v(0.33, 0, 0), rfYaw: 5,
-    rh: v(0.0, 1.0, -0.38), racketDir: v(-0.15, 0.55, -0.82), racketNormal: v(1, 0, 0),
+    rh: v(0.0, 1.0, -0.44), racketDir: v(-0.15, 0.55, -0.82), racketNormal: v(1, 0, 0),
+    lh: 'throat',
+  },
+  { // turn starts: the racket stays out in front of the chest as it goes back
+    t: 0.45, pelvis: v(-0.02, 0.86, 0.03), pelvisYaw: 24, chestYaw: 47, lean: 15.4,
+    lf: v(-0.28, 0, 0.08), lfYaw: 37, rf: v(0.30, 0, 0.01), rfYaw: 17,
+    rh: v(-0.30, 1.08, -0.23), racketDir: v(-0.49, 0.87, -0.05), racketNormal: v(0.14, 0.22, 0.97),
     lh: 'throat',
   },
   { // unit turn: shoulders turn first, left hand takes the racket back
@@ -42,13 +48,13 @@ export const KEYS = [
   { // full coil, front foot stepping in
     t: 0.88, pelvis: v(-0.12, 0.86, 0.0), pelvisYaw: 68, chestYaw: 112, lean: 18,
     lf: v(-0.16, 0, 0.3), lfYaw: 88, rf: v(-0.12, 0.07, -0.2), rfYaw: 50,
-    rh: v(-0.38, 1.03, 0.32), racketDir: v(0.28, 0.72, 0.63), racketNormal: v(-0.9, 0, 0.4),
+    rh: v(-0.46, 1.03, 0.36), racketDir: v(0.28, 0.72, 0.63), racketNormal: v(-0.9, 0, 0.4),
     lh: 'throat',
   },
   { // front foot planted, racket drops below the ball
     t: 1.06, pelvis: v(-0.2, 0.84, -0.06), pelvisYaw: 74, chestYaw: 106, lean: 20,
     lf: v(-0.16, 0, 0.3), lfYaw: 88, rf: v(-0.3, 0, -0.45), rfYaw: 48,
-    rh: v(-0.33, 0.84, 0.32), racketDir: v(0.25, -0.62, 0.74), racketNormal: v(-0.95, 0, 0.3),
+    rh: v(-0.54, 0.86, 0.38), racketDir: v(0.25, -0.62, 0.74), racketNormal: v(-0.95, 0, 0.3),
     lh: v(-0.34, 1.02, 0.5),
   },
   { // contact: out in front, arm straight, shoulders still sideways
@@ -78,7 +84,7 @@ export const KEYS = [
   { // recover to ready
     t: 2.6, pelvis: v(-0.05, 0.92, 0), pelvisYaw: 0, chestYaw: 0, lean: 14,
     lf: v(-0.33, 0, 0), lfYaw: 0, rf: v(0.23, 0, 0), rfYaw: 0,
-    rh: v(-0.02, 1.04, -0.38), racketDir: v(-0.1, 0.55, -0.83), racketNormal: v(1, 0, 0),
+    rh: v(-0.02, 1.04, -0.44), racketDir: v(-0.1, 0.55, -0.83), racketNormal: v(1, 0, 0),
     lh: 'throat',
   },
 ];
@@ -123,8 +129,29 @@ function racketBasis(dir, normal) {
   return new THREE.Matrix4().makeBasis(x, y, z);
 }
 
+// Racket orientation per key as a quaternion, all on the same hemisphere, so
+// in-between frames rotate the racket the short way instead of blending the
+// string normal (which spins the racket when the normal flips sides).
+{
+  let prev = null;
+  for (const k of KEYS) {
+    const q = new THREE.Quaternion().setFromRotationMatrix(racketBasis(k.racketDir, k.racketNormal));
+    if (prev && prev.dot(q) < 0) q.set(-q.x, -q.y, -q.z, -q.w);
+    k.racketQ = q;
+    prev = q;
+  }
+}
+
+function interpQuat(t) {
+  const [k0, k1, k2, k3, u] = segment(t);
+  const [a0, a1, a2, a3] = [k0.racketQ, k1.racketQ, k2.racketQ, k3.racketQ];
+  const c = (f) => cr(a0[f], a1[f], a2[f], a3[f], u);
+  return new THREE.Quaternion(c('x'), c('y'), c('z'), c('w')).normalize();
+}
+
 // Resolve 'throat' left-hand placements to world positions once.
 for (const k of KEYS) {
+  k.onThroat = k.lh === 'throat' ? 1 : 0;
   if (k.lh === 'throat') {
     k.lhPos = k.rh.clone().addScaledVector(k.racketDir.clone().normalize(), DIM.racketHandToThroat);
   } else {
@@ -192,22 +219,26 @@ export function poseAt(t) {
   };
 
   const rh = interp(t, 'rh');
+  // On the throat keys the left hand is exactly on the (interpolated) racket
+  // throat; in between it blends to its own path.
+  const onThroat = THREE.MathUtils.clamp(interp(t, 'onThroat'), 0, 1);
   const lh = interp(t, 'lhPos');
-  const racketDir = interp(t, 'racketDir').normalize();
-  const racketNormal = interp(t, 'racketNormal').normalize();
+  const racketQ = interpQuat(t);
+  const racketDir = new THREE.Vector3(0, 1, 0).applyQuaternion(racketQ);
 
   const rPole = v(0, -1, 0).addScaledVector(cR, 0.3).addScaledVector(cF, -0.3);
   const lPole = v(0, -1, 0).addScaledVector(cR, -0.3).addScaledVector(cF, -0.2);
   const rArm = twoBoneIK(rShoulder, rh, DIM.upperArm, DIM.forearm, rPole);
+  lh.lerp(rArm.end.clone().addScaledVector(racketDir, DIM.racketHandToThroat), onThroat);
   const lArm = twoBoneIK(lShoulder, lh, DIM.upperArm, DIM.forearm, lPole);
 
-  const racketM = racketBasis(racketDir, racketNormal);
+  const racketM = new THREE.Matrix4().makeRotationFromQuaternion(racketQ);
   const head = shoulderC.clone().addScaledVector(spineDir, 0.21).addScaledVector(cF, 0.02);
 
   return {
     pelvis, pelvisYaw, chestYaw, spineDir, shoulderC, cF, cR, pR,
     rShoulder, lShoulder, rHip, lHip, head,
-    rElbow: rArm.mid, rHand: rArm.end, lElbow: lArm.mid, lHand: lArm.end,
+    rElbow: rArm.mid, rHand: rArm.end, lElbow: lArm.mid, lHand: lArm.end, lOnThroat: onThroat,
     lLeg: leg(lHip, 'lf', 'lfYaw'), rLeg: leg(rHip, 'rf', 'rfYaw'),
     racketM, racketDir,
     racketHead: rArm.end.clone().addScaledVector(racketDir, DIM.racketHandToHead),

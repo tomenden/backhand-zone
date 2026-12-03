@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { poseAt, makeBallPath, DURATION, CONTACT_T, DIM } from './pose.js';
-import { createHuman } from './human.js';
+import { createHuman } from './player.js';
 
 const COLORS = {
   court: 0x3a6ea5,
@@ -131,7 +131,7 @@ export function createScene(canvas) {
 
   function update(t, opts = options) {
     const p = poseAt(t);
-    human.update(p, lookTarget(t));
+    human.update(p, lookTarget(t), t);
 
     racket.position.copy(p.rHand);
     racket.quaternion.setFromRotationMatrix(p.racketM);
@@ -219,7 +219,7 @@ export function createScene(canvas) {
   setView('side', true);
   update(0);
 
-  return { update, render, renderTo, setView, setLefty, options, duration: DURATION };
+  return { update, render, renderTo, setView, setLefty, options, duration: DURATION, human };
 }
 
 export function setupRenderer(r) {
