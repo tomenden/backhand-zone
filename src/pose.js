@@ -5,14 +5,14 @@
 import * as THREE from 'three';
 
 export const DIM = {
-  thigh: 0.44,
-  shin: 0.44,
-  ankle: 0.07,
-  spine: 0.47,
-  hipHalf: 0.1,
-  shoulderHalf: 0.19,
-  upperArm: 0.3,
-  forearm: 0.31, // includes the hand up to the grip
+  thigh: 0.427,
+  shin: 0.443,
+  ankle: 0.072,
+  spine: 0.40, // matched to the MPFB rig (hip joint to shoulder joint minus the 5 cm hip drop)
+  hipHalf: 0.108,
+  shoulderHalf: 0.2,
+  upperArm: 0.252,
+  forearm: 0.33, // includes the hand up to the grip
   racketHandToHead: 0.45,
   racketHandToThroat: 0.22,
 };
