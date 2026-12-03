@@ -34,41 +34,46 @@
           </div>
           <div class="view-buttons" id="viewButtons"></div>
           <div class="legend">
-            <span><i style="background:#ff8a3d"></i>Shoulders / hitting arm</span>
-            <span><i style="background:#6fb6ff"></i>Hips / off arm</span>
+            <span><i style="background:#ff8a3d"></i>Shoulder line</span>
+            <span><i style="background:#6fb6ff"></i>Hip line</span>
             <span><i style="background:#ffd34d"></i>Racket path</span>
           </div>
         </div>
         <div class="controls">
-          <button id="playBtn" class="icon" aria-label="Play/pause">❚❚</button>
-          <div class="speeds" id="speeds"></div>
+          <div class="ctrl-row">
+            <button id="playBtn" class="icon" aria-label="Play/pause">❚❚</button>
+            <div class="speeds" id="speeds"></div>
+            <div class="toggles">
+              <label class="chk"><input type="checkbox" id="trailChk" checked /> Path</label>
+              <label class="chk"><input type="checkbox" id="linesChk" checked /> Body lines</label>
+            </div>
+          </div>
           <div class="timeline">
             <div class="phase-track" id="phaseTrack"></div>
             <input type="range" id="scrub" min="0" max="1000" value="0" aria-label="Timeline" />
           </div>
-          <label class="chk"><input type="checkbox" id="trailChk" checked /> Path</label>
-          <label class="chk"><input type="checkbox" id="linesChk" checked /> Body lines</label>
         </div>
       </section>
 
       <section id="fundamentals">
         <h2>The six things that matter</h2>
-        <p class="lead">Read them once. On court, pick <strong>one</strong>. Click a card to see that moment on the model.</p>
+        <p class="lead">Read them once. On court, pick <strong>one</strong>. Tap a card to see that moment on the big model.</p>
         <div class="cards" id="cards"></div>
       </section>
 
       <section id="grip" class="grip">
-        <div>
-          <h2>Grip check</h2>
-          <p class="lead">Hold the racket with the frame edge pointing up and look at the butt cap. Number the bevels <span class="dir">clockwise</span> from the top.</p>
-          <ul class="grip-list">
-            <li><b class="tag hot">Bevel 1: Eastern backhand</b> Index knuckle and heel pad on top. Your topspin and drive grip.</li>
-            <li><b class="tag">Bevel 2: Continental</b> Slice, volleys, defence.</li>
-            <li><b class="tag muted">Bevel 8: Semi-western</b> Extra topspin and high balls. Fine if it feels natural, but not required.</li>
-          </ul>
-          <p class="note">Quick self-check: with your arm straight out in front of you, the strings should face the target and you should feel the handle press into the <em>top</em> of your hand, not your palm.</p>
+        <div class="grip-view">
+          <div class="grip-stage" id="gripStage">
+            <div class="grip-legend"><span><i class="kn"></i>Index knuckle</span><span><i class="hp"></i>Heel pad</span></div>
+            <div class="view-buttons small" id="gripViews"></div>
+          </div>
+          <div class="grip-buttons" id="gripButtons"></div>
         </div>
-        <div class="grip-svg" id="gripSvg"></div>
+        <div class="grip-text">
+          <h2>Grip check</h2>
+          <div id="gripInfo"></div>
+          <p class="note">Hold the racket in front of you with the frame edge pointing up and look at the butt cap. The 8 flat sides are the <b>bevels</b>, numbered <span class="dir">clockwise</span> from the top. Drag the 3D view to look around.</p>
+        </div>
       </section>
 
       <section id="fixer">

@@ -1,9 +1,18 @@
 import { createScene, CAMERAS } from './scene.js';
 import { PHASES, phaseAt, DURATION } from './pose.js';
-import { FUNDAMENTALS, FIXES, ROUTINE_CUES, SHADOW_WORDS } from './content.js';
+import { FUNDAMENTALS, FIXES, ROUTINE_CUES, SHADOW_WORDS, GRIP_INFO } from './content.js';
+import { mountGripViewer, GRIP_VIEWS } from './grip.js';
+import { GRIPS } from './hand.js';
+import { createMiniClips, CARD_CLIPS } from './mini.js';
 
 const $ = (id) => document.getElementById(id);
 const stage = createScene($('stage'));
+const minis = createMiniClips(stage);
+const gripViewer = mountGripViewer($('gripStage'));
+window.__bz = { gripViewer, stage };
+
+let stageVisible = true;
+new IntersectionObserver(([e]) => (stageVisible = e.isIntersecting)).observe($('stage'));
 
 // ---------------- playback state ----------------
 const state = {
@@ -37,7 +46,7 @@ function setView(v, instant = false) {
 }
 
 $('phaseTrack').innerHTML = PHASES.map(
-  (p) => `<button data-phase="${p.id}" style="flex:${p.to - p.from}">${p.name}</button>`,
+  (p) => `<button data-phase="${p.id}" style="flex:${p.to - p.from}" title="${p.name}">${p.short}</button>`,
 ).join('');
 $('phaseTrack').addEventListener('click', (e) => {
   const id = e.target.dataset.phase;
@@ -69,8 +78,10 @@ function applyHandedness() {
   document.body.classList.toggle('lefty', state.lefty);
   const active = document.querySelector('#viewButtons .on')?.dataset.view ?? 'side';
   setView(active, true);
-  renderFundamentals();
-  renderGrip();
+  minis.setLefty(state.lefty);
+  gripViewer.setLefty(state.lefty);
+  renderFundamentalText();
+  renderGripInfo();
   lastPhase = null;
   if (currentFix != null) showFix(currentFix);
 }
@@ -89,57 +100,69 @@ function hand(text) {
 }
 
 // ---------------- fundamentals ----------------
-function renderFundamentals() {
-  $('cards').innerHTML = FUNDAMENTALS.map(
-    (f, i) => `
-    <article class="card" data-phase="${f.phase}">
-      <div class="num">${i + 1}</div>
+$('cards').innerHTML = FUNDAMENTALS.map(
+  (f, i) => `
+  <article class="card" data-phase="${f.phase}" data-id="${f.id}">
+    <div class="clip"><canvas></canvas><span class="num">${i + 1}</span></div>
+    <div class="card-body">
       <h3>${f.title}</h3>
-      <div class="cue">“${hand(f.cue)}”</div>
-      <p>${hand(f.why)}</p>
-      <ul>${f.how.map((h) => `<li>${hand(h)}</li>`).join('')}</ul>
-    </article>`,
-  ).join('');
+      <div class="cue"></div>
+      <p class="why"></p>
+      <ul></ul>
+    </div>
+  </article>`,
+).join('');
+for (const card of $('cards').children) minis.add(card.querySelector('canvas'), CARD_CLIPS[card.dataset.id]);
+
+function renderFundamentalText() {
+  for (const card of $('cards').children) {
+    const f = FUNDAMENTALS.find((x) => x.id === card.dataset.id);
+    card.querySelector('.cue').textContent = `“${hand(f.cue)}”`;
+    card.querySelector('.why').textContent = hand(f.why);
+    card.querySelector('ul').innerHTML = f.how.map((h) => `<li>${hand(h)}</li>`).join('');
+  }
 }
 $('cards').addEventListener('click', (e) => {
   const card = e.target.closest('.card');
   if (!card) return;
+  if (card.dataset.id === 'grip') return $('grip').scrollIntoView({ behavior: 'smooth' });
   jumpToPhase(card.dataset.phase);
   $('model').scrollIntoView({ behavior: 'smooth' });
 });
 
-// ---------------- grip diagram ----------------
-function renderGrip() {
-  // Octagon seen from the butt cap. Bevel 1 on top, numbered clockwise
-  // (counter-clockwise for lefties).
-  const R = 110, cx = 150, cy = 150;
-  const dir = state.lefty ? -1 : 1;
-  const bevel = (n) => {
-    const a0 = (-90 - 22.5 + dir * (n - 1) * 45) * (Math.PI / 180);
-    const a1 = a0 + 45 * (Math.PI / 180);
-    const p0 = [cx + R * Math.cos(a0), cy + R * Math.sin(a0)];
-    const p1 = [cx + R * Math.cos(a1), cy + R * Math.sin(a1)];
-    const mid = (-90 + dir * (n - 1) * 45) * (Math.PI / 180);
-    const lbl = [cx + (R + 24) * Math.cos(mid), cy + (R + 24) * Math.sin(mid)];
-    return { p0, p1, lbl };
-  };
-  const cls = { 1: 'hot', 2: 'warm', 8: 'cool' };
-  let svg = `<svg viewBox="0 0 300 300" role="img" aria-label="Handle bevels seen from the butt cap">`;
-  svg += `<polygon class="oct" points="${[1, 2, 3, 4, 5, 6, 7, 8].map((n) => bevel(n).p0.join(',')).join(' ')}"/>`;
-  for (let n = 1; n <= 8; n++) {
-    const b = bevel(n);
-    svg += `<line class="bev ${cls[n] ?? ''}" x1="${b.p0[0]}" y1="${b.p0[1]}" x2="${b.p1[0]}" y2="${b.p1[1]}"/>`;
-    svg += `<text class="bl ${cls[n] ?? ''}" x="${b.lbl[0]}" y="${b.lbl[1]}">${n}</text>`;
-  }
-  // Knuckle marker on bevel 1
-  svg += `<circle class="knuckle" cx="${cx}" cy="${cy - R * Math.cos(Math.PI / 8) - 14}" r="11"/>`;
-  svg += `<text class="kn" x="${cx}" y="${cy - R * Math.cos(Math.PI / 8) - 34}">index knuckle</text>`;
-  svg += `<text class="center" x="${cx}" y="${cy - 6}">butt cap</text>`;
-  svg += `<text class="center small" x="${cx}" y="${cy + 14}">(frame edge up)</text>`;
-  svg += `</svg>`;
-  $('gripSvg').innerHTML = svg;
+// ---------------- grip ----------------
+let currentGrip = 'eastern';
+$('gripButtons').innerHTML = ['continental', 'eastern', 'semiwestern']
+  .map((g) => `<button data-grip="${g}"><b>${GRIPS[g].label}</b><small>Bevel ${GRIPS[g].bevel} · ${GRIPS[g].use}</small></button>`)
+  .join('');
+$('gripButtons').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (b) setGrip(b.dataset.grip);
+});
+$('gripViews').innerHTML = Object.entries(GRIP_VIEWS).map(([k, v]) => `<button data-view="${k}">${v.label}</button>`).join('');
+$('gripViews').addEventListener('click', (e) => {
+  const v = e.target.dataset.view;
+  if (!v) return;
+  gripViewer.setView(v);
+  for (const b of $('gripViews').children) b.classList.toggle('on', b.dataset.view === v);
+});
+$('gripViews').children[0].classList.add('on');
+function setGrip(g) {
+  currentGrip = g;
+  gripViewer.setGrip(g);
+  for (const b of $('gripButtons').children) b.classList.toggle('on', b.dataset.grip === g);
+  renderGripInfo();
+}
+function renderGripInfo() {
+  const g = GRIP_INFO[currentGrip];
+  $('gripInfo').innerHTML = `
+    <div class="grip-tag ${currentGrip}">${g.tag}</div>
+    <h3 class="grip-title">${g.title}</h3>
+    <ul class="grip-points">${g.points.map((p) => `<li>${hand(p)}</li>`).join('')}</ul>
+    <p class="grip-tip">${hand(g.tip)}</p>`;
   document.querySelector('#grip .dir').textContent = state.lefty ? 'counter-clockwise' : 'clockwise';
 }
+setGrip('eastern');
 
 // ---------------- off-day fixer ----------------
 let currentFix = null;
@@ -399,9 +422,10 @@ function frame(now) {
     if (state.t >= DURATION) state.t = 0;
   }
 
+  minis.tick(dt);
   stage.update(state.t);
   state.onTick?.(state.t);
-  stage.render(dt);
+  if (stageVisible) stage.render(dt);
 
   const ph = phaseAt(state.t);
   if (ph !== lastPhase) {

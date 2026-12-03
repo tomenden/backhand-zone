@@ -1,14 +1,9 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { poseAt, makeBallPath, DURATION, CONTACT_T, DIM } from './pose.js';
+import { createHuman } from './human.js';
 
 const COLORS = {
-  body: 0xdfe6ee,
-  hitArm: 0xff8a3d,
-  offArm: 0x6fb6ff,
-  racketFrame: 0x1d1f24,
-  strings: 0xf4f1e8,
   court: 0x3a6ea5,
   outside: 0x4f8a5b,
   line: 0xffffff,
@@ -19,18 +14,21 @@ const COLORS = {
 };
 
 export const CAMERAS = {
-  side: { pos: [-4.2, 1.5, -0.6], target: [-0.3, 1.0, -0.2], label: 'Side' },
-  behind: { pos: [0.4, 1.8, 4.2], target: [-0.3, 1.0, -0.3], label: 'Behind' },
-  front: { pos: [-0.6, 1.6, -4.6], target: [-0.3, 1.0, 0], label: 'From the net' },
+  side: { pos: [-4.0, 1.45, -0.7], target: [-0.3, 1.0, -0.2], label: 'Side' },
+  behind: { pos: [0.6, 1.8, 4.0], target: [-0.35, 1.0, -0.3], label: 'Behind' },
+  front: { pos: [-0.9, 1.6, -4.4], target: [-0.3, 1.0, 0], label: 'From the net' },
   top: { pos: [-0.4, 5.2, 1.6], target: [-0.4, 0.4, -0.3], label: 'Top' },
+};
+
+const smooth = (a, b, x) => {
+  const t = THREE.MathUtils.clamp((x - a) / (b - a), 0, 1);
+  return t * t * (3 - 2 * t);
 };
 
 export function createScene(canvas) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-  renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  setupRenderer(renderer);
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x0e1420);
@@ -40,195 +38,117 @@ export function createScene(canvas) {
   const controls = new OrbitControls(camera, canvas);
   controls.enableDamping = true;
   controls.maxPolarAngle = Math.PI * 0.495;
-  controls.minDistance = 1.5;
-  controls.maxDistance = 14;
+  controls.enableZoom = false; // wheel/pinch would hijack page scrolling
+  controls.enablePan = false;
 
-  scene.add(new THREE.HemisphereLight(0xcfe3ff, 0x2a3a2a, 1.1));
-  const sun = new THREE.DirectionalLight(0xffffff, 2.2);
+  scene.add(new THREE.HemisphereLight(0xdfeaff, 0x2a3a2a, 1.25));
+  const sun = new THREE.DirectionalLight(0xfff4e6, 2.4);
   sun.position.set(-3, 7, 4);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.bias = -0.0004;
+  sun.shadow.normalBias = 0.02;
   Object.assign(sun.shadow.camera, { left: -4, right: 4, top: 4, bottom: -4, near: 1, far: 20 });
   scene.add(sun);
+  const fill = new THREE.DirectionalLight(0xbcd4ff, 0.7);
+  fill.position.set(4, 3, -3);
+  scene.add(fill);
 
   // Mirroring this group turns the right-hander into a left-hander.
   const world = new THREE.Group();
   scene.add(world);
-
   buildCourt(world);
 
-  const mat = (color, extra = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.55, metalness: 0.05, ...extra });
-  const bodyMat = mat(COLORS.body);
-  const hitMat = mat(COLORS.hitArm);
-  const offMat = mat(COLORS.offArm);
-
-  const figure = new THREE.Group();
-  world.add(figure);
-
-  // Limb segment: unit capsule along +Y, stretched between two joints.
-  const limb = (radius, material) => {
-    const m = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius * 0.88, 1, 14), material);
-    m.castShadow = true;
-    m.userData.radius = radius;
-    figure.add(m);
-    return m;
-  };
-  const Y = new THREE.Vector3(0, 1, 0);
-  const placeLimb = (m, a, b) => {
-    const d = b.clone().sub(a);
-    const len = d.length();
-    m.position.copy(a).addScaledVector(d, 0.5);
-    m.quaternion.setFromUnitVectors(Y, d.normalize());
-    m.scale.set(1, Math.max(0.001, len), 1);
-  };
-
-  const joint = (r, material) => {
-    const m = new THREE.Mesh(new THREE.SphereGeometry(r, 16, 12), material);
-    m.castShadow = true;
-    figure.add(m);
-    return m;
-  };
-
-  const parts = {
-    chest: new THREE.Mesh(new RoundedBoxGeometry(0.4, 0.3, 0.2, 3, 0.07), bodyMat),
-    pelvis: new THREE.Mesh(new RoundedBoxGeometry(0.3, 0.17, 0.19, 3, 0.06), bodyMat),
-    spine: limb(0.085, bodyMat),
-    neck: limb(0.045, bodyMat),
-    head: joint(0.105, bodyMat),
-    rUpper: limb(0.045, hitMat), rFore: limb(0.04, hitMat), rHand: joint(0.045, hitMat),
-    rElbowJ: joint(0.045, hitMat),
-    lUpper: limb(0.045, offMat), lFore: limb(0.04, offMat), lHand: joint(0.045, offMat),
-    lElbowJ: joint(0.045, offMat),
-    lThigh: limb(0.065, bodyMat), lShin: limb(0.052, bodyMat),
-    rThigh: limb(0.065, bodyMat), rShin: limb(0.052, bodyMat),
-    lKnee: joint(0.058, bodyMat), rKnee: joint(0.058, bodyMat),
-    lAnkle: joint(0.05, bodyMat), rAnkle: joint(0.05, bodyMat),
-    rShoulderJ: joint(0.06, hitMat), lShoulderJ: joint(0.06, offMat),
-    lFoot: new THREE.Mesh(new RoundedBoxGeometry(0.11, 0.07, 0.27, 2, 0.03), mat(0x2b2f36)),
-    rFoot: new THREE.Mesh(new RoundedBoxGeometry(0.11, 0.07, 0.27, 2, 0.03), mat(0x2b2f36)),
-  };
-  for (const k of ['chest', 'pelvis', 'lFoot', 'rFoot']) {
-    parts[k].castShadow = true;
-    figure.add(parts[k]);
-  }
-  // Cap brim shows where the eyes point.
-  const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.015, 20, 1, false, -Math.PI / 2, Math.PI), mat(0x22262e));
-  brim.castShadow = true;
-  figure.add(brim);
-
+  const human = createHuman();
+  world.add(human.group);
   const racket = buildRacket();
-  figure.add(racket);
+  racket.add(human.rHand);
+  world.add(racket);
 
   // Shoulder / hip lines: visualise the coil (shoulders turn further than hips).
   const lineBar = (color, len) => {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(len, 0.018, 0.018), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9 }));
+    const m = new THREE.Mesh(
+      new THREE.BoxGeometry(len, 0.02, 0.02),
+      new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.95, depthTest: false }),
+    );
+    m.renderOrder = 5;
     world.add(m);
     return m;
   };
-  const shoulderBar = lineBar(COLORS.shoulders, 1.3);
-  const hipBar = lineBar(COLORS.hips, 1.0);
+  const shoulderBar = lineBar(COLORS.shoulders, 1.2);
+  const hipBar = lineBar(COLORS.hips, 0.9);
 
-  // Racket-head path trail across the swing.
+  // Racket-head path across the swing.
   const trailPts = [];
   for (let t = 0.98; t <= 1.66; t += 0.01) trailPts.push(poseAt(t).racketHead);
-  const trailCurve = new THREE.CatmullRomCurve3(trailPts);
   const trail = new THREE.Mesh(
-    new THREE.TubeGeometry(trailCurve, 140, 0.012, 6, false),
+    new THREE.TubeGeometry(new THREE.CatmullRomCurve3(trailPts), 140, 0.012, 6, false),
     new THREE.MeshBasicMaterial({ color: COLORS.trail, transparent: true, opacity: 0.75 }),
   );
   world.add(trail);
 
-  // Ball, shadow and contact marker.
+  // Ball, contact marker, contact spot on the court.
   const ballPath = makeBallPath();
-  const ball = new THREE.Mesh(new THREE.SphereGeometry(0.034, 20, 14), mat(COLORS.ball, { roughness: 0.8, emissive: 0x2a3300 }));
+  const ball = new THREE.Mesh(
+    new THREE.SphereGeometry(0.034, 20, 14),
+    new THREE.MeshStandardMaterial({ color: COLORS.ball, roughness: 0.8, emissive: 0x2a3300 }),
+  );
   ball.castShadow = true;
   world.add(ball);
   const contactRing = new THREE.Mesh(
-    new THREE.RingGeometry(0.07, 0.085, 40),
-    new THREE.MeshBasicMaterial({ color: COLORS.trail, side: THREE.DoubleSide, transparent: true, opacity: 0.0 }),
+    new THREE.RingGeometry(0.075, 0.09, 40),
+    new THREE.MeshBasicMaterial({ color: COLORS.trail, side: THREE.DoubleSide, transparent: true, opacity: 0, depthTest: false }),
   );
+  contactRing.renderOrder = 6;
+  contactRing.position.copy(ballPath.contact);
+  contactRing.onBeforeRender = (r, s, cam) => {
+    contactRing.lookAt(cam.getWorldPosition(new THREE.Vector3()));
+    contactRing.updateMatrixWorld();
+  };
   world.add(contactRing);
   const contactSpot = new THREE.Mesh(
     new THREE.CircleGeometry(0.22, 40),
-    new THREE.MeshBasicMaterial({ color: COLORS.trail, transparent: true, opacity: 0.18 }),
+    new THREE.MeshBasicMaterial({ color: COLORS.trail, transparent: true, opacity: 0.16 }),
   );
   contactSpot.rotation.x = -Math.PI / 2;
   contactSpot.position.set(ballPath.contact.x, 0.006, ballPath.contact.z);
   world.add(contactSpot);
 
   const options = { trail: true, bodyLines: true, ball: true };
+  const forwardLook = new THREE.Vector3(-0.2, 1.1, -10);
+  const afterLook = new THREE.Vector3(ballPath.contact.x - 2.5, 1.0, -10);
 
-  function update(t) {
-    const p = poseAt(t);
-
-    placeLimb(parts.spine, p.pelvis, p.shoulderC);
-    const neckTop = p.shoulderC.clone().addScaledVector(p.spineDir, 0.13);
-    placeLimb(parts.neck, p.shoulderC, neckTop);
-
-    // Chest box oriented by chest yaw + lean, pelvis box by pelvis yaw.
-    const chestQ = new THREE.Quaternion().setFromRotationMatrix(
-      new THREE.Matrix4().makeBasis(p.cR, p.spineDir, p.cF.clone().negate()),
-    );
-    parts.chest.quaternion.copy(chestQ);
-    parts.chest.position.copy(p.shoulderC).addScaledVector(p.spineDir, -0.12);
-    parts.pelvis.quaternion.setFromAxisAngle(Y, THREE.MathUtils.degToRad(p.pelvisYaw));
-    parts.pelvis.position.copy(p.pelvis).add(new THREE.Vector3(0, -0.03, 0));
-
-    // Head turns toward the ball's contact point and stays there.
-    parts.head.position.copy(p.head);
-    const look = ballPath.contact.clone().sub(p.head);
-    const lookYaw = Math.atan2(-look.x, -look.z);
-    const lookPitch = Math.atan2(look.y, Math.hypot(look.x, look.z));
-    brim.position.copy(p.head).add(new THREE.Vector3(0, 0.035, 0));
-    brim.rotation.set(0, 0, 0);
-    brim.rotation.order = 'YXZ';
-    brim.rotation.y = lookYaw;
-    brim.rotation.x = THREE.MathUtils.clamp(lookPitch, -0.6, 0.3);
-
-    placeLimb(parts.rUpper, p.rShoulder, p.rElbow);
-    placeLimb(parts.rFore, p.rElbow, p.rHand);
-    parts.rElbowJ.position.copy(p.rElbow);
-    parts.rShoulderJ.position.copy(p.rShoulder);
-    parts.lShoulderJ.position.copy(p.lShoulder);
-    parts.rHand.position.copy(p.rHand);
-    placeLimb(parts.lUpper, p.lShoulder, p.lElbow);
-    placeLimb(parts.lFore, p.lElbow, p.lHand);
-    parts.lElbowJ.position.copy(p.lElbow);
-    parts.lHand.position.copy(p.lHand);
-
-    for (const [leg, thigh, shin, knee, foot, ankle] of [
-      [p.lLeg, parts.lThigh, parts.lShin, parts.lKnee, parts.lFoot, parts.lAnkle],
-      [p.rLeg, parts.rThigh, parts.rShin, parts.rKnee, parts.rFoot, parts.rAnkle],
-    ]) {
-      ankle.position.copy(leg.ankle);
-      placeLimb(thigh, leg.hip, leg.knee);
-      placeLimb(shin, leg.knee, leg.ankle);
-      knee.position.copy(leg.knee);
-      const yaw = THREE.MathUtils.degToRad(leg.yaw);
-      foot.rotation.set(0, yaw, 0);
-      foot.position.copy(leg.foot).add(new THREE.Vector3(-Math.sin(yaw) * 0.06, 0.035, -Math.cos(yaw) * 0.06));
+  function lookTarget(t) {
+    if (t < CONTACT_T) {
+      const b = ballPath.at(t);
+      return b.clone().setY(Math.max(b.y, 0.6));
     }
+    // Head stays on the contact point after the ball has gone, then releases.
+    const k = smooth(1.55, 1.95, t);
+    const r = smooth(2.1, 2.5, t);
+    return ballPath.contact.clone().lerp(afterLook, k).lerp(forwardLook, r);
+  }
+
+  function update(t, opts = options) {
+    const p = poseAt(t);
+    human.update(p, lookTarget(t));
 
     racket.position.copy(p.rHand);
     racket.quaternion.setFromRotationMatrix(p.racketM);
 
-    // Body lines sit on the floor so the shoulder/hip angle reads clearly from any view.
-    shoulderBar.visible = hipBar.visible = options.bodyLines;
-    shoulderBar.position.set(p.shoulderC.x, p.shoulderC.y + 0.02, p.shoulderC.z);
+    shoulderBar.visible = hipBar.visible = opts.bodyLines;
+    shoulderBar.position.copy(p.shoulderC).addScaledVector(p.spineDir, 0.02);
     shoulderBar.rotation.set(0, THREE.MathUtils.degToRad(p.chestYaw), 0);
-    hipBar.position.set(p.pelvis.x, p.pelvis.y - 0.02, p.pelvis.z);
+    hipBar.position.copy(p.pelvis);
     hipBar.rotation.set(0, THREE.MathUtils.degToRad(p.pelvisYaw), 0);
 
-    trail.visible = options.trail;
-
-    const bp = options.ball ? ballPath.at(t) : null;
+    trail.visible = opts.trail;
+    const bp = opts.ball ? ballPath.at(t) : null;
     ball.visible = !!bp;
     if (bp) ball.position.copy(bp);
 
     const near = Math.max(0, 1 - Math.abs(t - CONTACT_T) / 0.12);
-    contactRing.material.opacity = near;
-    contactRing.position.copy(ballPath.contact);
-    contactRing.lookAt(camera.position.clone().applyMatrix4(world.matrixWorld.clone().invert()));
+    contactRing.material.opacity = opts.ball ? near : 0;
     contactRing.scale.setScalar(1 + (1 - near) * 1.5);
   }
 
@@ -236,25 +156,35 @@ export function createScene(canvas) {
     world.scale.x = lefty ? -1 : 1;
   }
 
-  function setView(name, instant = false) {
-    const c = CAMERAS[name];
+  function viewVectors(name) {
+    const c = typeof name === 'string' ? CAMERAS[name] : name;
     const mirror = world.scale.x;
-    const pos = new THREE.Vector3(c.pos[0] * mirror, c.pos[1], c.pos[2]);
-    const target = new THREE.Vector3(c.target[0] * mirror, c.target[1], c.target[2]);
+    return {
+      pos: new THREE.Vector3(c.pos[0] * mirror, c.pos[1], c.pos[2]),
+      target: new THREE.Vector3(c.target[0] * mirror, c.target[1], c.target[2]),
+    };
+  }
+
+  let tween = null;
+  function setView(name, instant = false) {
+    const { pos, target } = viewVectors(name);
     if (instant) {
+      tween = null;
       camera.position.copy(pos);
       controls.target.copy(target);
       return;
     }
     tween = { from: camera.position.clone(), fromT: controls.target.clone(), pos, target, k: 0 };
   }
-  let tween = null;
 
   function resize() {
     const { clientWidth: w, clientHeight: h } = canvas;
-    if (canvas.width !== Math.floor(w * renderer.getPixelRatio()) || canvas.height !== Math.floor(h * renderer.getPixelRatio())) {
+    const pr = renderer.getPixelRatio();
+    if (canvas.width !== Math.floor(w * pr) || canvas.height !== Math.floor(h * pr)) {
       renderer.setSize(w, h, false);
       camera.aspect = w / h;
+      // Keep the whole figure in frame on tall (phone) screens.
+      camera.fov = w / h < 1 ? 50 : 40;
       camera.updateProjectionMatrix();
     }
   }
@@ -272,26 +202,49 @@ export function createScene(canvas) {
     renderer.render(scene, camera);
   }
 
+  // Render an arbitrary moment from an arbitrary camera with another renderer
+  // (used for the small looping clips on the fundamentals cards).
+  const miniCam = new THREE.PerspectiveCamera(34, 1.6, 0.05, 100);
+  function renderTo(r, view, t, opts, aspect) {
+    update(t, opts);
+    const { pos, target } = viewVectors(view);
+    miniCam.aspect = aspect;
+    miniCam.fov = view.fov ?? 34;
+    miniCam.position.copy(pos);
+    miniCam.lookAt(target);
+    miniCam.updateProjectionMatrix();
+    r.render(scene, miniCam);
+  }
+
   setView('side', true);
   update(0);
 
-  return { update, render, setView, setLefty, options, duration: DURATION };
+  return { update, render, renderTo, setView, setLefty, options, duration: DURATION };
 }
 
-function buildRacket() {
+export function setupRenderer(r) {
+  r.shadowMap.enabled = true;
+  r.shadowMap.type = THREE.PCFSoftShadowMap;
+  r.toneMapping = THREE.ACESFilmicToneMapping;
+}
+
+export function buildRacket({ handle = true } = {}) {
   const g = new THREE.Group();
   const frameMat = new THREE.MeshStandardMaterial({ color: 0x1d1f24, roughness: 0.35, metalness: 0.3 });
   const accentMat = new THREE.MeshStandardMaterial({ color: 0xff8a3d, roughness: 0.4 });
-  const gripMat = new THREE.MeshStandardMaterial({ color: 0xf4f1e8, roughness: 0.9 });
+  const gripMat = new THREE.MeshStandardMaterial({ color: 0x2b2f38, roughness: 0.9, flatShading: true });
 
-  // Octagonal handle; hand sits at local origin, shaft runs along +Y.
-  const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.017, 0.019, 0.2, 8), gripMat);
-  handle.position.y = 0.02;
-  handle.rotation.y = Math.PI / 8;
-  g.add(handle);
-  const butt = new THREE.Mesh(new THREE.CylinderGeometry(0.021, 0.021, 0.015, 8), frameMat);
-  butt.position.y = -0.08;
-  g.add(butt);
+  // Octagonal handle; the hand sits at local origin, shaft runs along +Y.
+  if (handle) {
+    const h = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.2, 8), gripMat);
+    h.position.y = 0.02;
+    h.rotation.y = Math.PI / 8;
+    g.add(h);
+    const butt = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.012, 8), frameMat);
+    butt.position.y = -0.08;
+    butt.rotation.y = Math.PI / 8;
+    g.add(butt);
+  }
 
   const headCenter = DIM.racketHandToHead;
   const rx = 0.125, ry = 0.16;
@@ -301,7 +254,6 @@ function buildRacket() {
   frame.castShadow = true;
   g.add(frame);
 
-  // Throat: two arms from the handle top into the bottom of the hoop.
   const throatBase = new THREE.Vector3(0, 0.12, 0);
   for (const s of [-1, 1]) {
     const end = new THREE.Vector3(s * rx * 0.55, headCenter - ry * 0.83, 0);
@@ -315,14 +267,12 @@ function buildRacket() {
 
   const strings = new THREE.Mesh(
     new THREE.CircleGeometry(1, 48),
-    new THREE.MeshStandardMaterial({ color: 0xf4f1e8, roughness: 0.9, transparent: true, opacity: 0.55, side: THREE.DoubleSide }),
+    new THREE.MeshStandardMaterial({ color: 0xf4f1e8, roughness: 0.9, transparent: true, opacity: 0.5, side: THREE.DoubleSide }),
   );
   strings.scale.set(rx - 0.006, ry - 0.006, 1);
   strings.position.y = headCenter;
   g.add(strings);
 
-  // String grid
-  const gridMat = new THREE.LineBasicMaterial({ color: 0xbfbab0, transparent: true, opacity: 0.6 });
   const gridPts = [];
   for (let i = -6; i <= 6; i++) {
     const x = (i / 7) * rx;
@@ -334,7 +284,10 @@ function buildRacket() {
     const w = rx * Math.sqrt(1 - (y / ry) ** 2);
     gridPts.push(new THREE.Vector3(-w, headCenter + y, 0.001), new THREE.Vector3(w, headCenter + y, 0.001));
   }
-  g.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(gridPts), gridMat));
+  g.add(new THREE.LineSegments(
+    new THREE.BufferGeometry().setFromPoints(gridPts),
+    new THREE.LineBasicMaterial({ color: 0xbfbab0, transparent: true, opacity: 0.6 }),
+  ));
   return g;
 }
 
@@ -344,9 +297,11 @@ function buildCourt(world) {
   outside.receiveShadow = true;
   world.add(outside);
 
-  // Singles court: baseline just behind the player, net 11.89m away.
   const baseZ = 0.9, netZ = baseZ - 11.89, half = 4.115, centerX = -1.2;
-  const court = new THREE.Mesh(new THREE.PlaneGeometry(half * 2 + 3, 11.89 * 2 + 6), new THREE.MeshStandardMaterial({ color: COLORS.court, roughness: 0.95 }));
+  const court = new THREE.Mesh(
+    new THREE.PlaneGeometry(half * 2 + 3, 11.89 * 2 + 6),
+    new THREE.MeshStandardMaterial({ color: COLORS.court, roughness: 0.95 }),
+  );
   court.rotation.x = -Math.PI / 2;
   court.position.set(centerX, 0.002, netZ);
   court.receiveShadow = true;

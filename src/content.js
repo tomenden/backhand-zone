@@ -137,3 +137,39 @@ export const ROUTINE_CUES = [
 ];
 
 export const SHADOW_WORDS = ['Turn', 'Drop', 'Hit', 'Hold'];
+
+export const GRIP_INFO = {
+  eastern: {
+    tag: 'Use this',
+    title: 'Eastern backhand: knuckle on top',
+    bevel: 1,
+    points: [
+      'Index knuckle and heel pad both on the <b>top bevel (1)</b>.',
+      'From continental, slide your hand <b>one bevel over the top</b> of the handle.',
+      'At contact the wrist sits on top of and behind the handle, so the arm supports the racket instead of the wrist.',
+    ],
+    tip: 'Let your left hand on the throat turn the racket during the unit turn. Keep the right hand loose.',
+  },
+  continental: {
+    tag: 'Slice only',
+    title: 'Continental: the hammer grip',
+    bevel: 2,
+    points: [
+      'Index knuckle on <b>bevel 2</b>, the same grip as for a serve or volley.',
+      'Great for slice, volleys and defensive blocks.',
+      'For a topspin drive it leaves the face open and the wrist weak. That is a common hidden cause of late, floating backhands.',
+    ],
+    tip: 'If your backhands float, check you actually switched from continental.',
+  },
+  semiwestern: {
+    tag: 'Optional',
+    title: 'Semi-western backhand',
+    bevel: 8,
+    points: [
+      'Index knuckle on <b>bevel 8</b>, one more bevel past eastern.',
+      'More topspin, and easier to handle high balls.',
+      'Harder on low balls and slower to switch to slice.',
+    ],
+    tip: 'Only if it feels natural. Eastern is the default.',
+  },
+};

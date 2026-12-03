@@ -87,17 +87,17 @@ export const DURATION = KEYS[KEYS.length - 1].t;
 export const CONTACT_T = 1.2;
 
 export const PHASES = [
-  { id: 'ready', name: 'Ready & split', from: 0, to: 0.42, jump: 0.3,
+  { id: 'ready', name: 'Ready & split', short: 'Ready', from: 0, to: 0.42, jump: 0.3,
     cue: 'Split step as they hit. Light feet.' },
-  { id: 'turn', name: 'Unit turn', from: 0.42, to: 0.8, jump: 0.62,
+  { id: 'turn', name: 'Unit turn', short: 'Turn', from: 0.42, to: 0.8, jump: 0.62,
     cue: 'Turn early — left hand takes it back. Chin to shoulder.' },
-  { id: 'load', name: 'Coil & step', from: 0.8, to: 1.08, jump: 0.97,
+  { id: 'load', name: 'Coil & step', short: 'Step', from: 0.8, to: 1.08, jump: 0.97,
     cue: 'Step in toward the ball. Racket drops below it.' },
-  { id: 'contact', name: 'Contact', from: 1.08, to: 1.27, jump: 1.2,
+  { id: 'contact', name: 'Contact', short: 'Contact', from: 1.08, to: 1.27, jump: 1.2,
     cue: 'Out in front. Arm straight. Stay sideways.' },
-  { id: 'finish', name: 'Extend & finish', from: 1.27, to: 1.98, jump: 1.75,
+  { id: 'finish', name: 'Extend & finish', short: 'Finish', from: 1.27, to: 1.98, jump: 1.75,
     cue: 'Through, then up. Hold the airplane.' },
-  { id: 'recover', name: 'Recover', from: 1.98, to: 2.61, jump: 2.4,
+  { id: 'recover', name: 'Recover', short: 'Recover', from: 1.98, to: 2.61, jump: 2.4,
     cue: 'Back to ready. Next ball.' },
 ];
 
