@@ -131,7 +131,7 @@ export function createScene(canvas) {
 
   function update(t, opts = options) {
     const p = poseAt(t);
-    human.update(p, lookTarget(t));
+    human.update(p, lookTarget(t), t);
 
     racket.position.copy(p.rHand);
     racket.quaternion.setFromRotationMatrix(p.racketM);

@@ -145,7 +145,7 @@ def build():
     shirt = make('Shirt', keep_shirt,
                  [plane((0, 0, hem_z), (0, 0, -1)), sleeve('l'), sleeve('r'), collar],
                  # Looser toward the hem so it hangs over the shorts' waistband.
-                 lambda c: 0.011 + 0.013 * max(0.0, min(1.0, (1.16 - c.z) / 0.16)),
+                 lambda c: 0.014 + 0.01 * max(0.0, min(1.0, (1.16 - c.z) / 0.16)) + 0.006 * max(0.0, min(1.0, (abs(c.x) - 0.12) / 0.06)),
                  bpy.data.materials['Shirt'], smooth=12)
 
     def keep_shorts(v, W):

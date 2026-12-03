@@ -11,7 +11,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
-import { DIM } from './pose.js';
+import { DIM, poseAt, DURATION } from './pose.js';
 
 const BASE = import.meta.env.BASE_URL;
 export const MODEL_URL = `${BASE}models/player.glb`;
@@ -95,13 +95,14 @@ export function createHuman() {
     });
     group.add(root);
     driver = makeDriver(root, group);
-    if (last) driver.update(last.p, last.look);
+    driver.makePlan(poseAt, DURATION);
+    if (last) driver.update(last.p, last.look, last.t);
     return root;
   });
 
-  function update(p, lookTarget) {
-    last = { p, look: lookTarget };
-    if (driver) driver.update(p, lookTarget);
+  function update(p, lookTarget, t) {
+    last = { p, look: lookTarget, t };
+    if (driver) driver.update(p, lookTarget, t);
   }
 
   return { group, update, rHand, ready };
@@ -192,7 +193,6 @@ function makeDriver(root, group) {
     return out.setFromMatrixPosition(rel(bone[name], mTmp2));
   }
 
-  const IDENTITY = new THREE.Quaternion();
   const slerp = (a, b, t) => a.clone().slerp(b, t);
 
   function limb(key, upper, lower, rootPos, target, poleHint) {
@@ -265,7 +265,7 @@ function makeDriver(root, group) {
       .multiply(new THREE.Matrix4().makeRotationY(Math.PI))
       .setPosition(throat);
     const handLThroat = throatW.multiply(gripRelLInv);
-    const wOnThroat = 1 - smooth(0.03, 0.12, p.lHand.distanceTo(throat));
+    const wOnThroat = p.lOnThroat;
     const foreDirL = p.lHand.clone().sub(p.lElbow).normalize();
     const wristFree = p.lHand.clone().addScaledVector(foreDirL, -lPalmOffset);
     const wristL = wristFree.lerp(new THREE.Vector3().setFromMatrixPosition(handLThroat), wOnThroat);
@@ -284,37 +284,48 @@ function makeDriver(root, group) {
     }
   }
 
-  // Arm IK to a wrist position; the hand takes qHand (blended by w), and the
-  // forearm takes half of the hand's twist so the wrist doesn't candy-wrap.
+  // Arm IK to a wrist position; the hand takes qHand (blended by w).
+  // Two choices are free and are planned over the whole stroke (makePlan):
+  // the elbow swivel about the shoulder-wrist axis, and how much of the
+  // hand's twist the forearm takes. Planning them as smooth functions of t
+  // keeps the elbow from flipping sides and the forearm from popping 180.
   function armTo(s, wrist, qHand, poseShoulder, poseElbow, poseHand, w = 1) {
     const S = pos('upperarm_' + s);
+    const axis = wrist.clone().sub(S).normalize();
     const poseDir = poseHand.clone().sub(poseShoulder).normalize();
-    let pole = perp(poseElbow.clone().sub(poseShoulder), poseDir);
+    const p0 = perp(perp(poseElbow.clone().sub(poseShoulder), poseDir), axis);
+    let phiRaw = 0, conf = 0;
     if (qHand && w > 0) {
-      // Swivel the elbow so the forearm lines up with the hand (neutral
-      // wrist): aim the bend toward where the hand wants the elbow to be.
+      // Where the hand wants the elbow for a neutral wrist, as an angle about
+      // the axis from the pose's bend plane, and how much that matters.
       const fN = foreInHand[s].clone().applyQuaternion(qHand);
-      const eStar = wrist.clone().addScaledVector(fN, -limbs['arm' + s].l2);
-      const axis = wrist.clone().sub(S).normalize();
-      const off = eStar.sub(S);
+      const off = wrist.clone().addScaledVector(fN, -limbs['arm' + s].l2).sub(S);
       off.addScaledVector(axis, -off.dot(axis));
-      if (off.lengthSq() > 1e-6) pole = pole.lerp(off.normalize(), w).normalize();
+      const offLen = off.length();
+      if (offLen > 1e-5) {
+        off.divideScalar(offLen);
+        phiRaw = Math.atan2(axis.dot(p0.clone().cross(off)), p0.dot(off));
+        conf = w * offLen / limbs['arm' + s].l2;
+      }
     }
+    const phi = plan ? sample(plan.phi[s]) : 0;
+    const pole = p0.clone().applyAxisAngle(axis, phi);
     const { rLo, dLo } = limb('arm' + s, 'upperarm_' + s, 'lowerarm_' + s, S, wrist, pole);
     let rFore = rLo;
     let qH = null;
+    let twist = 0;
     if (qHand && w > 0) {
-      // Hand delta relative to "no wrist rotation".
       const noWrist = rLo.clone().multiply(bind['hand_' + s].q);
       qH = noWrist.clone().slerp(qHand, w);
-      const delta = qH.clone().multiply(noWrist.clone().invert());
-      // Twist part of delta about the forearm axis.
-      const axis = dLo;
-      const tw = new THREE.Quaternion(delta.x, delta.y, delta.z, delta.w);
-      const proj = axis.clone().multiplyScalar(new THREE.Vector3(tw.x, tw.y, tw.z).dot(axis));
-      tw.set(proj.x, proj.y, proj.z, delta.w).normalize();
-      rFore = IDENTITY.clone().slerp(tw, 0.5).multiply(rLo);
+      // Twist of the hand about the forearm axis, relative to "no wrist".
+      const d = qH.clone().multiply(noWrist.clone().invert());
+      if (d.w < 0) d.set(-d.x, -d.y, -d.z, -d.w);
+      twist = 2 * Math.atan2(new THREE.Vector3(d.x, d.y, d.z).dot(dLo), d.w);
+      // Same angle, on the branch the plan follows (continuous in t).
+      if (plan?.twist) twist = wrapNear(twist, sample(plan.twist[s]));
+      rFore = new THREE.Quaternion().setFromAxisAngle(dLo, twist * 0.5).multiply(rLo);
     }
+    if (recording) recording.push(s, phiRaw, conf, twist, qHand && w > 0 ? w : 0);
     setRot('lowerarm_' + s, rFore);
     if (qH) {
       setRot('hand_' + s, qH.multiply(bind['hand_' + s].q.clone().invert()));
@@ -323,5 +334,86 @@ function makeDriver(root, group) {
     }
   }
 
-  return { update };
+  // ---------- planning ----------
+  const STEP = 1 / 100;
+  let plan = null, recording = null, curT = 0;
+  function sample(arr) {
+    const x = THREE.MathUtils.clamp(curT / STEP, 0, arr.length - 1);
+    const i = Math.floor(x), f = x - i;
+    return arr[i] * (1 - f) + arr[Math.min(i + 1, arr.length - 1)] * f;
+  }
+  function wrapNear(a, ref) {
+    return a + 2 * Math.PI * Math.round((ref - a) / (2 * Math.PI));
+  }
+
+  // Smooth swivel path: follow the wanted angle where it matters (conf) and
+  // stay smooth everywhere (Gauss-Seidel on a weighted smoothing spline,
+  // taking the wanted angle on the branch nearest the current path).
+  function smoothPath(want, conf, stiffness = 100, iters = 4000) {
+    const n = want.length;
+    const x = new Float64Array(n);
+    for (let it = 0; it < iters; it++) {
+      for (let i = 0; i < n; i++) {
+        const c = conf[i] * conf[i];
+        const a = x[Math.max(0, i - 1)], b = x[Math.min(n - 1, i + 1)];
+        x[i] = (c * wrapNear(want[i], x[i]) + stiffness * (a + b)) / (c + 2 * stiffness);
+      }
+    }
+    return Array.from(x);
+  }
+
+  function record(poseAt, duration) {
+    const rows = { r: { phi: [], conf: [], twist: [], w: [] }, l: { phi: [], conf: [], twist: [], w: [] } };
+    recording = {
+      push: (s, phi, conf, twist, w) => {
+        rows[s].phi.push(phi);
+        rows[s].conf.push(conf);
+        rows[s].twist.push(twist);
+        rows[s].w.push(w);
+      },
+    };
+    const look = new THREE.Vector3(0, 1.1, -10);
+    for (let i = 0; i * STEP <= duration + 1e-9; i++) {
+      curT = i * STEP;
+      update(poseAt(curT), look);
+    }
+    recording = null;
+    return rows;
+  }
+
+  function makePlan(poseAt, duration) {
+    plan = null;
+    const a = record(poseAt, duration);
+    plan = { phi: { r: smoothPath(a.r.phi, a.r.conf), l: smoothPath(a.l.phi, a.l.conf) } };
+    // With the swivel settled, unwrap the forearm twist along t, anchored to
+    // zero turns wherever the hand is let go (no twist applied there), so
+    // the forearm doesn't snap a half turn on release.
+    const b = record(poseAt, duration);
+    plan.twist = { r: unwrapRuns(b.r.twist, b.r.w), l: unwrapRuns(b.l.twist, b.l.w) };
+  }
+
+  function unwrapRuns(v, w) {
+    const out = v.slice();
+    for (let i = 1; i < out.length; i++) out[i] = wrapNear(out[i], out[i - 1]);
+    // Each run of held samples gets one whole-turn offset: zero at a release.
+    let i = 0;
+    while (i < out.length) {
+      if (!(w[i] > 0)) { out[i] = 0; i++; continue; }
+      let j = i;
+      while (j + 1 < out.length && w[j + 1] > 0) j++;
+      // Anchor at the release if the run ends in one, else at its start.
+      const anchor = j + 1 < out.length ? out[j] : out[i];
+      const k = Math.round(anchor / (2 * Math.PI));
+      for (let m = i; m <= j; m++) out[m] -= 2 * Math.PI * k;
+      i = j + 1;
+    }
+    return out;
+  }
+
+  function updateAt(p, look, t) {
+    curT = t ?? 0;
+    update(p, look);
+  }
+
+  return { update: updateAt, makePlan, plan: () => plan };
 }

@@ -123,8 +123,29 @@ function racketBasis(dir, normal) {
   return new THREE.Matrix4().makeBasis(x, y, z);
 }
 
+// Racket orientation per key as a quaternion, all on the same hemisphere, so
+// in-between frames rotate the racket the short way instead of blending the
+// string normal (which spins the racket when the normal flips sides).
+{
+  let prev = null;
+  for (const k of KEYS) {
+    const q = new THREE.Quaternion().setFromRotationMatrix(racketBasis(k.racketDir, k.racketNormal));
+    if (prev && prev.dot(q) < 0) q.set(-q.x, -q.y, -q.z, -q.w);
+    k.racketQ = q;
+    prev = q;
+  }
+}
+
+function interpQuat(t) {
+  const [k0, k1, k2, k3, u] = segment(t);
+  const [a0, a1, a2, a3] = [k0.racketQ, k1.racketQ, k2.racketQ, k3.racketQ];
+  const c = (f) => cr(a0[f], a1[f], a2[f], a3[f], u);
+  return new THREE.Quaternion(c('x'), c('y'), c('z'), c('w')).normalize();
+}
+
 // Resolve 'throat' left-hand placements to world positions once.
 for (const k of KEYS) {
+  k.onThroat = k.lh === 'throat' ? 1 : 0;
   if (k.lh === 'throat') {
     k.lhPos = k.rh.clone().addScaledVector(k.racketDir.clone().normalize(), DIM.racketHandToThroat);
   } else {
@@ -192,22 +213,26 @@ export function poseAt(t) {
   };
 
   const rh = interp(t, 'rh');
+  // On the throat keys the left hand is exactly on the (interpolated) racket
+  // throat; in between it blends to its own path.
+  const onThroat = THREE.MathUtils.clamp(interp(t, 'onThroat'), 0, 1);
   const lh = interp(t, 'lhPos');
-  const racketDir = interp(t, 'racketDir').normalize();
-  const racketNormal = interp(t, 'racketNormal').normalize();
+  const racketQ = interpQuat(t);
+  const racketDir = new THREE.Vector3(0, 1, 0).applyQuaternion(racketQ);
 
   const rPole = v(0, -1, 0).addScaledVector(cR, 0.3).addScaledVector(cF, -0.3);
   const lPole = v(0, -1, 0).addScaledVector(cR, -0.3).addScaledVector(cF, -0.2);
   const rArm = twoBoneIK(rShoulder, rh, DIM.upperArm, DIM.forearm, rPole);
+  lh.lerp(rArm.end.clone().addScaledVector(racketDir, DIM.racketHandToThroat), onThroat);
   const lArm = twoBoneIK(lShoulder, lh, DIM.upperArm, DIM.forearm, lPole);
 
-  const racketM = racketBasis(racketDir, racketNormal);
+  const racketM = new THREE.Matrix4().makeRotationFromQuaternion(racketQ);
   const head = shoulderC.clone().addScaledVector(spineDir, 0.21).addScaledVector(cF, 0.02);
 
   return {
     pelvis, pelvisYaw, chestYaw, spineDir, shoulderC, cF, cR, pR,
     rShoulder, lShoulder, rHip, lHip, head,
-    rElbow: rArm.mid, rHand: rArm.end, lElbow: lArm.mid, lHand: lArm.end,
+    rElbow: rArm.mid, rHand: rArm.end, lElbow: lArm.mid, lHand: lArm.end, lOnThroat: onThroat,
     lLeg: leg(lHip, 'lf', 'lfYaw'), rLeg: leg(rHip, 'rf', 'rfYaw'),
     racketM, racketDir,
     racketHead: rArm.end.clone().addScaledVector(racketDir, DIM.racketHandToHead),
