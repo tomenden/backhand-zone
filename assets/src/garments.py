@@ -121,7 +121,7 @@ def build():
         # Generous selection: the sleeve planes make the real cut.
         if sum(W(v, n) for n in HANDISH) > 0.4 or W(v, 'head') > 0.2:
             return False
-        return v.co.z > 0.9
+        return v.co.z > 0.84  # well below the hem cut, so smoothing cannot pull the edge above it
 
     def sleeve(s):
         h, t = seg('upperarm_' + s)
@@ -160,7 +160,9 @@ def build():
 
     shorts = make('Shorts', keep_shorts,
                   [plane((0, 0, 1.03), (0, 0, 1)), leg_cut('l'), leg_cut('r')],
-                  lambda c: 0.017, bpy.data.materials['Shorts'], smooth=5)
+                  # Looser toward the leg openings, like real tennis shorts.
+                  lambda c: 0.017 + 0.012 * max(0.0, min(1.0, (0.86 - c.z) / 0.12)),
+                  bpy.data.materials['Shorts'], smooth=5)
 
     # Wristband on the hitting (right) wrist: a ring of forearm just above the hand.
     h, t = seg('lowerarm_r')
@@ -200,6 +202,7 @@ def hide_covered_body(margin=0.03):
         body.data.materials.append(m)
     b = bmesh.new()
     b.from_mesh(body.data)
+    b.normal_update()
     kill = set()
     for gname in ('Shirt', 'Shorts'):
         gb = bmesh.new()
@@ -211,8 +214,10 @@ def hide_covered_body(margin=0.03):
             kd.insert(c, i)
         kd.balance()
         for v in b.verts:
-            loc, _, _, d = bvh.find_nearest(v.co)
-            if loc is not None and d < 0.035 and kd.find(v.co)[2] > margin:
+            # Covered = the garment is right above this skin point, along its
+            # normal (so skin next to a hem, like the neck, is kept).
+            hit = bvh.ray_cast(v.co, v.normal, 0.05)[0]
+            if hit is not None and kd.find(v.co)[2] > margin:
                 kill.add(v.index)
         gb.free()
     b.verts.ensure_lookup_table()
@@ -238,15 +243,19 @@ def build_cap():
     c = Vector((0, -0.15, 1.676))
     n = Vector((0, 0.24, 1)).normalized()
 
+    # The rim sits a little lower at the sides and back than at the brim, to
+    # cover where the hair is cut.
+    drop = lambda co: 0.014 * max(0.0, min(1.0, (co.y + 0.13) / 0.05))
+
     def keep(v, W):
-        return W(v, 'head') > 0.5 and (v.co - c).dot(n) > -0.02
+        return W(v, 'head') > 0.5 and (v.co - c).dot(n) > -0.04
 
     def offset(co):
         h = max(0.0, (co - c).dot(n))
         return 0.016 + 0.012 * min(1.0, h / 0.06)
 
-    crown = make('CapCrown', keep, [lambda v, W: -(v.co - c).dot(n)], offset,
-                 bpy.data.materials['Cap'], smooth=6, hem=0.005)
+    crown = make('CapCrown', keep, [lambda v, W: -(v.co - c).dot(n) - drop(v.co)], offset,
+                 bpy.data.materials['Cap'], smooth=18, hem=0.005)
     rigid_to(crown, 'head')
 
     # Brim: fan out from the front part of the crown's rim.
@@ -312,11 +321,47 @@ def build_cap():
     for p in brim.data.polygons:
         p.use_smooth = True
 
-    # Hide the hair that would poke through the crown.
+    trim_hair(c, n, drop)
+    return crown, brim
+
+
+def fresh_hair():
+    """Re-add the MPFB short02 hair (the cap step trims it destructively)."""
+    import glob
+    from bl_ext.blender_org.mpfb.services.humanservice import HumanService
+    data = '/Users/tome/Library/Application Support/Blender/5.3/extensions/.user/blender_org/mpfb/data'
+    old = bpy.data.objects.get('Human.short02')
+    if old:
+        bpy.data.objects.remove(old)
+    hair = HumanService.add_mhclo_asset(glob.glob(data + '/hair/short02/*.mhclo')[0], bpy.data.objects['Human'],
+                                        asset_type='Hair', subdiv_levels=0)
+    hair.name = 'Human.short02'
+    # Plain texture -> base colour / alpha, so the glTF exporter keeps them.
+    m = hair.material_slots[0].material
+    nt = m.node_tree
+    bsdf = next(x for x in nt.nodes if x.type == 'BSDF_PRINCIPLED')
+    tex = [x for x in nt.nodes if x.type == 'TEX_IMAGE'][-1]
+    for x in [x for x in nt.nodes if x.type in ('MIX_RGB', 'BUMP') or (x.type == 'TEX_IMAGE' and x != tex)]:
+        nt.nodes.remove(x)
+    nt.links.new(tex.outputs['Color'], bsdf.inputs['Base Color'])
+    nt.links.new(tex.outputs['Alpha'], bsdf.inputs['Alpha'])
+    bsdf.inputs['Roughness'].default_value = 0.7
+    return hair
+
+
+def trim_hair(c, n, drop):
+    """Hair under the cap: keep a band that runs ~1.2 cm up under the rim (so
+    the cut edge is hidden), tuck that band in so it can't poke through the
+    crown, and drop the rest."""
     hair = bpy.data.objects['Human.short02']
     hb = bmesh.new()
     hb.from_mesh(hair.data)
-    bmesh.ops.delete(hb, geom=[v for v in hb.verts if (v.co - c).dot(n) > 0.004], context='VERTS')
+    level = lambda co: (co - c).dot(n) + drop(co)
+    bmesh.ops.delete(hb, geom=[v for v in hb.verts if level(v.co) > 0.012], context='VERTS')
+    centre = Vector((0, -0.03, 1.66))
+    for v in hb.verts:
+        k = max(0.0, min(1.0, (level(v.co) + 0.006) / 0.012))
+        if k > 0:
+            v.co -= (v.co - centre).normalized() * 0.009 * k
     hb.to_mesh(hair.data)
     hb.free()
-    return crown, brim

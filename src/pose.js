@@ -24,13 +24,19 @@ export const KEYS = [
   { // ready
     t: 0.0, pelvis: v(0, 0.92, 0), pelvisYaw: 0, chestYaw: 0, lean: 14,
     lf: v(-0.28, 0, 0), lfYaw: 0, rf: v(0.28, 0, 0), rfYaw: 0,
-    rh: v(0.03, 1.04, -0.38), racketDir: v(-0.1, 0.55, -0.83), racketNormal: v(1, 0, 0),
+    rh: v(0.03, 1.04, -0.44), racketDir: v(-0.1, 0.55, -0.83), racketNormal: v(1, 0, 0),
     lh: 'throat',
   },
   { // split step landing
     t: 0.3, pelvis: v(0, 0.85, 0), pelvisYaw: 0, chestYaw: 4, lean: 16,
     lf: v(-0.33, 0, 0), lfYaw: -5, rf: v(0.33, 0, 0), rfYaw: 5,
-    rh: v(0.0, 1.0, -0.38), racketDir: v(-0.15, 0.55, -0.82), racketNormal: v(1, 0, 0),
+    rh: v(0.0, 1.0, -0.44), racketDir: v(-0.15, 0.55, -0.82), racketNormal: v(1, 0, 0),
+    lh: 'throat',
+  },
+  { // turn starts: the racket stays out in front of the chest as it goes back
+    t: 0.45, pelvis: v(-0.02, 0.86, 0.03), pelvisYaw: 24, chestYaw: 47, lean: 15.4,
+    lf: v(-0.28, 0, 0.08), lfYaw: 37, rf: v(0.30, 0, 0.01), rfYaw: 17,
+    rh: v(-0.30, 1.08, -0.23), racketDir: v(-0.49, 0.87, -0.05), racketNormal: v(0.14, 0.22, 0.97),
     lh: 'throat',
   },
   { // unit turn: shoulders turn first, left hand takes the racket back
@@ -42,13 +48,13 @@ export const KEYS = [
   { // full coil, front foot stepping in
     t: 0.88, pelvis: v(-0.12, 0.86, 0.0), pelvisYaw: 68, chestYaw: 112, lean: 18,
     lf: v(-0.16, 0, 0.3), lfYaw: 88, rf: v(-0.12, 0.07, -0.2), rfYaw: 50,
-    rh: v(-0.38, 1.03, 0.32), racketDir: v(0.28, 0.72, 0.63), racketNormal: v(-0.9, 0, 0.4),
+    rh: v(-0.46, 1.03, 0.36), racketDir: v(0.28, 0.72, 0.63), racketNormal: v(-0.9, 0, 0.4),
     lh: 'throat',
   },
   { // front foot planted, racket drops below the ball
     t: 1.06, pelvis: v(-0.2, 0.84, -0.06), pelvisYaw: 74, chestYaw: 106, lean: 20,
     lf: v(-0.16, 0, 0.3), lfYaw: 88, rf: v(-0.3, 0, -0.45), rfYaw: 48,
-    rh: v(-0.33, 0.84, 0.32), racketDir: v(0.25, -0.62, 0.74), racketNormal: v(-0.95, 0, 0.3),
+    rh: v(-0.54, 0.86, 0.38), racketDir: v(0.25, -0.62, 0.74), racketNormal: v(-0.95, 0, 0.3),
     lh: v(-0.34, 1.02, 0.5),
   },
   { // contact: out in front, arm straight, shoulders still sideways
@@ -78,7 +84,7 @@ export const KEYS = [
   { // recover to ready
     t: 2.6, pelvis: v(-0.05, 0.92, 0), pelvisYaw: 0, chestYaw: 0, lean: 14,
     lf: v(-0.33, 0, 0), lfYaw: 0, rf: v(0.23, 0, 0), rfYaw: 0,
-    rh: v(-0.02, 1.04, -0.38), racketDir: v(-0.1, 0.55, -0.83), racketNormal: v(1, 0, 0),
+    rh: v(-0.02, 1.04, -0.44), racketDir: v(-0.1, 0.55, -0.83), racketNormal: v(1, 0, 0),
     lh: 'throat',
   },
 ];

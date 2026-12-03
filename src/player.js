@@ -224,6 +224,7 @@ function makeDriver(root, group) {
     setRot('spine_01', slerp(R.pelvis, R.chest, 0.35));
     setRot('spine_02', slerp(R.pelvis, R.chest, 0.7));
     setRot('spine_03', R.chest);
+    if (recording) recording.frame(torso.frames());
 
     // ----- head: look at the target, limited to ±85° from the chest -----
     const neckPos = pos('neck_01');
@@ -242,13 +243,19 @@ function makeDriver(root, group) {
     setRot('neck_01', slerp(R.chest, R.head, 0.45));
     setRot('head', R.head);
 
-    // ----- clavicles follow the chest, lifting a little when the arm rises -----
+    // ----- clavicles follow the chest, lifting when the arm rises and
+    // protracting (shoulder forward) when the hand crosses the body, the way
+    // the shoulder blade slides so the arm can pass in front of the chest -----
     for (const s of ['l', 'r']) {
       const hand = s === 'r' ? p.rHand : p.lHand;
       const sh = s === 'r' ? p.rShoulder : p.lShoulder;
       const lift = smooth(0.0, 0.35, hand.y - sh.y) * 0.22;
       const side = s === 'r' ? 1 : -1;
-      const q = new THREE.Quaternion().setFromAxisAngle(p.cF.clone().negate(), side * lift);
+      const out = p.cR.clone().multiplyScalar(side);
+      const cross = -hand.clone().sub(p.shoulderC).dot(out);
+      const pro = smooth(-0.05, 0.3, cross) * 0.45;
+      const q = new THREE.Quaternion().setFromUnitVectors(out, out.clone().multiplyScalar(Math.cos(pro)).addScaledVector(p.cF, Math.sin(pro)))
+        .multiply(new THREE.Quaternion().setFromAxisAngle(p.cF.clone().negate(), side * lift));
       setRot('clavicle_' + s, q.multiply(R.chest));
     }
 
@@ -294,20 +301,10 @@ function makeDriver(root, group) {
     const axis = wrist.clone().sub(S).normalize();
     const poseDir = poseHand.clone().sub(poseShoulder).normalize();
     const p0 = perp(perp(poseElbow.clone().sub(poseShoulder), poseDir), axis);
-    let phiRaw = 0, conf = 0;
-    if (qHand && w > 0) {
-      // Where the hand wants the elbow for a neutral wrist, as an angle about
-      // the axis from the pose's bend plane, and how much that matters.
-      const fN = foreInHand[s].clone().applyQuaternion(qHand);
-      const off = wrist.clone().addScaledVector(fN, -limbs['arm' + s].l2).sub(S);
-      off.addScaledVector(axis, -off.dot(axis));
-      const offLen = off.length();
-      if (offLen > 1e-5) {
-        off.divideScalar(offLen);
-        phiRaw = Math.atan2(axis.dot(p0.clone().cross(off)), p0.dot(off));
-        conf = w * offLen / limbs['arm' + s].l2;
-      }
-    }
+    // For the planner: the arm's geometry and the forearm direction the hand
+    // wants for a neutral wrist.
+    const fN = qHand && w > 0 ? foreInHand[s].clone().applyQuaternion(qHand) : null;
+    if (recording) recording.arm(s, { S: S.clone(), W: wrist.clone(), axis: axis.clone(), p0: p0.clone(), fN, w: fN ? w : 0 });
     const phi = plan ? sample(plan.phi[s]) : 0;
     const pole = p0.clone().applyAxisAngle(axis, phi);
     const { rLo, dLo } = limb('arm' + s, 'upperarm_' + s, 'lowerarm_' + s, S, wrist, pole);
@@ -316,7 +313,22 @@ function makeDriver(root, group) {
     let twist = 0;
     if (qHand && w > 0) {
       const noWrist = rLo.clone().multiply(bind['hand_' + s].q);
-      qH = noWrist.clone().slerp(qHand, w);
+      // Blend toward the held orientation by a rotation vector whose branch
+      // (short or long way round) the plan keeps continuous in t, so a blend
+      // near 180 degrees never snaps.
+      const dq = qHand.clone().multiply(noWrist.clone().invert());
+      if (dq.w < 0) dq.set(-dq.x, -dq.y, -dq.z, -dq.w);
+      const ang = 2 * Math.acos(Math.min(1, dq.w));
+      const ax = new THREE.Vector3(dq.x, dq.y, dq.z);
+      let rv = ax.lengthSq() > 1e-12 ? ax.normalize().multiplyScalar(ang) : new THREE.Vector3();
+      if (plan?.wrist) {
+        const ref = new THREE.Vector3(sample(plan.wrist[s][0]), sample(plan.wrist[s][1]), sample(plan.wrist[s][2]));
+        const alt = rv.lengthSq() > 1e-12 ? rv.clone().addScaledVector(rv.clone().normalize(), -2 * Math.PI) : rv;
+        if (alt.distanceTo(ref) < rv.distanceTo(ref)) rv = alt;
+      }
+      if (recording) recording.wrist(s, rv.clone(), w);
+      const rl = rv.length() * w;
+      qH = (rl > 1e-9 ? new THREE.Quaternion().setFromAxisAngle(rv.clone().normalize(), rl) : new THREE.Quaternion()).multiply(noWrist);
       // Twist of the hand about the forearm axis, relative to "no wrist".
       const d = qH.clone().multiply(noWrist.clone().invert());
       if (d.w < 0) d.set(-d.x, -d.y, -d.z, -d.w);
@@ -325,7 +337,7 @@ function makeDriver(root, group) {
       if (plan?.twist) twist = wrapNear(twist, sample(plan.twist[s]));
       rFore = new THREE.Quaternion().setFromAxisAngle(dLo, twist * 0.5).multiply(rLo);
     }
-    if (recording) recording.push(s, phiRaw, conf, twist, qHand && w > 0 ? w : 0);
+    if (recording) recording.twist(s, twist, qHand && w > 0 ? w : 0);
     setRot('lowerarm_' + s, rFore);
     if (qH) {
       setRot('hand_' + s, qH.multiply(bind['hand_' + s].q.clone().invert()));
@@ -346,31 +358,119 @@ function makeDriver(root, group) {
     return a + 2 * Math.PI * Math.round((ref - a) / (2 * Math.PI));
   }
 
-  // Smooth swivel path: follow the wanted angle where it matters (conf) and
-  // stay smooth everywhere (Gauss-Seidel on a weighted smoothing spline,
-  // taking the wanted angle on the branch nearest the current path).
-  function smoothPath(want, conf, stiffness = 100, iters = 4000) {
-    const n = want.length;
-    const x = new Float64Array(n);
-    for (let it = 0; it < iters; it++) {
-      for (let i = 0; i < n; i++) {
-        const c = conf[i] * conf[i];
-        const a = x[Math.max(0, i - 1)], b = x[Math.min(n - 1, i + 1)];
-        x[i] = (c * wrapNear(want[i], x[i]) + stiffness * (a + b)) / (c + 2 * stiffness);
+  // ---------- torso model (for keeping the arms out of the body) ----------
+  // A stack of horizontal radial profiles of the shirt's torso in bind space.
+  // A point at time t is mapped back to bind space through spine_01 (low) or
+  // spine_03 (chest) and compared with the profile there.
+  const torso = (() => {
+    let shirt = null;
+    root.traverse((o) => { if (o.isSkinnedMesh && /Shirt/.test(o.name)) shirt = o; });
+    const sk = shirt.skeleton;
+    const ids = new Set(['pelvis', 'spine_01', 'spine_02', 'spine_03'].map((n) => sk.bones.findIndex((b) => b.name === n)));
+    const pa = shirt.geometry.attributes.position, si = shirt.geometry.attributes.skinIndex, sw = shirt.geometry.attributes.skinWeight;
+    const pts = [];
+    for (let i = 0; i < pa.count; i++) {
+      let wt = 0;
+      for (let k = 0; k < 4; k++) if (ids.has(si.getComponent(i, k))) wt += sw.getComponent(i, k);
+      if (wt > 0.6) pts.push(new THREE.Vector3().fromBufferAttribute(pa, i).applyMatrix4(shirt.bindMatrix));
+    }
+    const y0 = Math.min(...pts.map((q) => q.y)), y1 = Math.max(...pts.map((q) => q.y));
+    const HB = 0.02, NA = 48, nh = Math.ceil((y1 - y0) / HB) + 1;
+    const cen = Array.from({ length: nh }, () => [0, 0, 0]);
+    for (const q of pts) { const c = cen[Math.floor((q.y - y0) / HB)]; c[0] += q.x; c[1] += q.z; c[2]++; }
+    for (const c of cen) if (c[2]) { c[0] /= c[2]; c[1] /= c[2]; }
+    const rad = Array.from({ length: nh }, () => new Float32Array(NA));
+    for (const q of pts) {
+      const h = Math.floor((q.y - y0) / HB), c = cen[h];
+      const a = Math.floor(((Math.atan2(q.x - c[0], q.z - c[1]) + Math.PI) / (2 * Math.PI)) * NA) % NA;
+      rad[h][a] = Math.max(rad[h][a], Math.hypot(q.x - c[0], q.z - c[1]));
+    }
+    for (const r of rad) {
+      // Fill empty angle bins from their neighbours.
+      for (let pass = 0; pass < NA; pass++) {
+        let left = 0;
+        for (let a = 0; a < NA; a++) if (!r[a]) { const v = Math.max(r[(a + NA - 1) % NA], r[(a + 1) % NA]); if (v) r[a] = v; else left++; }
+        if (!left) break;
       }
     }
-    return Array.from(x);
+    const b1 = sk.bones.findIndex((b) => b.name === 'spine_01'), b3 = sk.bones.findIndex((b) => b.name === 'spine_03');
+    const toBind = (bi) => new THREE.Matrix4().multiplyMatrices(groupInv, sk.bones[bi].matrixWorld)
+      .multiply(sk.boneInverses[bi]).multiply(shirt.bindMatrix).invert();
+    return {
+      frames: () => ({ m1: toBind(b1), m3: toBind(b3) }),
+      // How deep a ball of radius r at group point p sinks into the torso.
+      depth(p, r, f) {
+        let q = p.clone().applyMatrix4(f.m1);
+        if (q.y > 1.18) q = p.clone().applyMatrix4(f.m3);
+        const h = Math.floor((q.y - y0) / HB);
+        if (h < 0 || h >= nh) return 0;
+        const c = cen[h];
+        const a = Math.floor(((Math.atan2(q.x - c[0], q.z - c[1]) + Math.PI) / (2 * Math.PI)) * NA) % NA;
+        return Math.max(0, rad[h][a] + r - Math.hypot(q.x - c[0], q.z - c[1]));
+      },
+    };
+  })();
+
+  // Elbow swivel plan: at every sample, score candidate swivel angles by
+  // wrist bend (hand held) plus how far the upper arm and forearm sink into
+  // the torso, then pick the cheapest smooth path through time (dynamic
+  // programming with a penalty on elbow speed).
+  function planSwivel(rows, frames, s) {
+    const J = 72, n = rows.length, L = limbs['arm' + s];
+    const cost = rows.map((c, i) => {
+      const out = new Float64Array(J);
+      const d = THREE.MathUtils.clamp(c.S.distanceTo(c.W), Math.abs(L.l1 - L.l2) + 1e-3, L.l1 + L.l2 - 1e-4);
+      const a = (L.l1 * L.l1 - L.l2 * L.l2 + d * d) / (2 * d);
+      const h = Math.sqrt(Math.max(0, L.l1 * L.l1 - a * a));
+      const base = c.S.clone().addScaledVector(c.axis, a);
+      for (let j = 0; j < J; j++) {
+        const phi = (j / J) * 2 * Math.PI - Math.PI;
+        const E = base.clone().addScaledVector(c.p0.clone().applyAxisAngle(c.axis, phi), h);
+        let pen = 0;
+        for (const u of [0.45, 0.75, 1]) pen += torso.depth(c.S.clone().lerp(E, u), 0.05, frames[i]) ** 2;
+        for (const u of [0.3, 0.6, 0.9]) pen += torso.depth(E.clone().lerp(c.W, u), 0.042, frames[i]) ** 2;
+        let bend = 0;
+        if (c.fN) bend = c.W.clone().sub(E).normalize().angleTo(c.fN) ** 2 * Math.min(1, 4 * c.w);
+        out[j] = bend + 4000 * pen + 0.05 * phi * phi;
+      }
+      return out;
+    });
+    const lam = 60, wrapD = (k) => { const x = Math.abs(k) % J; return Math.min(x, J - x) * (2 * Math.PI / J); };
+    const acc = [cost[0].slice()], back = [];
+    for (let i = 1; i < n; i++) {
+      const cur = new Float64Array(J), bk = new Int16Array(J);
+      for (let j = 0; j < J; j++) {
+        let best = Infinity, bj = 0;
+        for (let k = 0; k < J; k++) {
+          const v = acc[i - 1][k] + lam * wrapD(j - k) ** 2;
+          if (v < best) { best = v; bj = k; }
+        }
+        cur[j] = best + cost[i][j];
+        bk[j] = bj;
+      }
+      acc.push(cur);
+      back.push(bk);
+    }
+    let j = acc[n - 1].indexOf(Math.min(...acc[n - 1]));
+    const idx = new Array(n);
+    for (let i = n - 1; i >= 0; i--) { idx[i] = j; if (i) j = back[i - 1][j]; }
+    // Continuous angles, then a light moving average to remove grid steps.
+    const path = idx.map((k) => (k / J) * 2 * Math.PI - Math.PI);
+    for (let i = 1; i < n; i++) path[i] = wrapNear(path[i], path[i - 1]);
+    return path.map((_, i) => {
+      let sum = 0, cnt = 0;
+      for (let k = Math.max(0, i - 4); k <= Math.min(n - 1, i + 4); k++) { sum += path[k]; cnt++; }
+      return sum / cnt;
+    });
   }
 
   function record(poseAt, duration) {
-    const rows = { r: { phi: [], conf: [], twist: [], w: [] }, l: { phi: [], conf: [], twist: [], w: [] } };
+    const rows = { frames: [], r: { arm: [], twist: [], w: [], wrist: [] }, l: { arm: [], twist: [], w: [], wrist: [] } };
     recording = {
-      push: (s, phi, conf, twist, w) => {
-        rows[s].phi.push(phi);
-        rows[s].conf.push(conf);
-        rows[s].twist.push(twist);
-        rows[s].w.push(w);
-      },
+      frame: (f) => rows.frames.push(f),
+      arm: (s, c) => rows[s].arm.push(c),
+      twist: (s, tw, w) => { rows[s].twist.push(tw); rows[s].w.push(w); },
+      wrist: (s, rv, w) => { rows[s].wrist[rows.frames.length - 1] = [rv, w]; },
     };
     const look = new THREE.Vector3(0, 1.1, -10);
     for (let i = 0; i * STEP <= duration + 1e-9; i++) {
@@ -384,12 +484,33 @@ function makeDriver(root, group) {
   function makePlan(poseAt, duration) {
     plan = null;
     const a = record(poseAt, duration);
-    plan = { phi: { r: smoothPath(a.r.phi, a.r.conf), l: smoothPath(a.l.phi, a.l.conf) } };
-    // With the swivel settled, unwrap the forearm twist along t, anchored to
-    // zero turns wherever the hand is let go (no twist applied there), so
-    // the forearm doesn't snap a half turn on release.
+    plan = { phi: { r: planSwivel(a.r.arm, a.frames, 'r'), l: planSwivel(a.l.arm, a.frames, 'l') } };
+    // With the swivel settled, keep the wrist blend's rotation continuous.
     const b = record(poseAt, duration);
-    plan.twist = { r: unwrapRuns(b.r.twist, b.r.w), l: unwrapRuns(b.l.twist, b.l.w) };
+    plan.wrist = { r: wristBranches(b.r.wrist, a.frames.length), l: wristBranches(b.l.wrist, a.frames.length) };
+    // Then unwrap the forearm twist along t, anchored to zero turns wherever
+    // the hand is let go (no twist applied there), so the forearm doesn't
+    // snap a half turn on release.
+    const c = record(poseAt, duration);
+    plan.twist = { r: unwrapRuns(c.r.twist, c.r.w), l: unwrapRuns(c.l.twist, c.l.w) };
+  }
+
+  // Rotation vectors along t, each on the branch (short / long way) nearest
+  // the previous sample; zero where the hand is free.
+  function wristBranches(rows, n) {
+    const xs = new Float64Array(n), ys = new Float64Array(n), zs = new Float64Array(n);
+    let prev = new THREE.Vector3();
+    for (let i = 0; i < n; i++) {
+      const row = rows[i];
+      let r = row && row[1] > 0 ? row[0].clone() : new THREE.Vector3();
+      if (r.lengthSq() > 1e-12) {
+        const alt = r.clone().addScaledVector(r.clone().normalize(), -2 * Math.PI);
+        if (alt.distanceTo(prev) < r.distanceTo(prev)) r = alt;
+      }
+      xs[i] = r.x; ys[i] = r.y; zs[i] = r.z;
+      prev = r;
+    }
+    return [Array.from(xs), Array.from(ys), Array.from(zs)];
   }
 
   function unwrapRuns(v, w) {
