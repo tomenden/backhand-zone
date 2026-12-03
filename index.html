@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#0e1420" />
+    <title>Backhand Zone: one-handed backhand fundamentals</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <header class="top">
+      <div class="brand"><span class="dot"></span> Backhand Zone</div>
+      <nav>
+        <a href="#model">Model</a>
+        <a href="#fundamentals">Fundamentals</a>
+        <a href="#grip">Grip</a>
+        <a href="#fixer">Off-day fixer</a>
+      </nav>
+      <div class="top-actions">
+        <label class="switch" title="Mirror everything for a left-handed player">
+          <input type="checkbox" id="lefty" /> <span>Lefty</span>
+        </label>
+        <button class="primary" id="zoneBtn">Get in the zone</button>
+      </div>
+    </header>
+
+    <main>
+      <section id="model" class="viewer-section">
+        <div class="viewer">
+          <canvas id="stage"></canvas>
+          <div class="cue-overlay">
+            <div class="phase-name" id="phaseName">Ready &amp; split</div>
+            <div class="phase-cue" id="phaseCue"></div>
+          </div>
+          <div class="view-buttons" id="viewButtons"></div>
+          <div class="legend">
+            <span><i style="background:#ff8a3d"></i>Shoulders / hitting arm</span>
+            <span><i style="background:#6fb6ff"></i>Hips / off arm</span>
+            <span><i style="background:#ffd34d"></i>Racket path</span>
+          </div>
+        </div>
+        <div class="controls">
+          <button id="playBtn" class="icon" aria-label="Play/pause">❚❚</button>
+          <div class="speeds" id="speeds"></div>
+          <div class="timeline">
+            <div class="phase-track" id="phaseTrack"></div>
+            <input type="range" id="scrub" min="0" max="1000" value="0" aria-label="Timeline" />
+          </div>
+          <label class="chk"><input type="checkbox" id="trailChk" checked /> Path</label>
+          <label class="chk"><input type="checkbox" id="linesChk" checked /> Body lines</label>
+        </div>
+      </section>
+
+      <section id="fundamentals">
+        <h2>The six things that matter</h2>
+        <p class="lead">Read them once. On court, pick <strong>one</strong>. Click a card to see that moment on the model.</p>
+        <div class="cards" id="cards"></div>
+      </section>
+
+      <section id="grip" class="grip">
+        <div>
+          <h2>Grip check</h2>
+          <p class="lead">Hold the racket with the frame edge pointing up and look at the butt cap. Number the bevels <span class="dir">clockwise</span> from the top.</p>
+          <ul class="grip-list">
+            <li><b class="tag hot">Bevel 1: Eastern backhand</b> Index knuckle and heel pad on top. Your topspin and drive grip.</li>
+            <li><b class="tag">Bevel 2: Continental</b> Slice, volleys, defence.</li>
+            <li><b class="tag muted">Bevel 8: Semi-western</b> Extra topspin and high balls. Fine if it feels natural, but not required.</li>
+          </ul>
+          <p class="note">Quick self-check: with your arm straight out in front of you, the strings should face the target and you should feel the handle press into the <em>top</em> of your hand, not your palm.</p>
+        </div>
+        <div class="grip-svg" id="gripSvg"></div>
+      </section>
+
+      <section id="fixer">
+        <h2>Off-day fixer</h2>
+        <p class="lead">What is going wrong? Pick a symptom and you get one cause, one cue and one drill. Nothing more.</p>
+        <div class="symptoms" id="symptoms"></div>
+        <div class="fix-card" id="fixCard" hidden></div>
+      </section>
+
+      <section class="mind">
+        <h2>Why "less thinking" works</h2>
+        <p>When you focus on your own movements ("rotate the shoulder, straighten the elbow") you take over control from the automatic system that already knows the stroke. Motor-learning research consistently finds that an <strong>external focus</strong> works better under pressure: the ball, the target, a rhythm word. So use this page <em>before</em> you play to load the picture into your head. On court, trust it and watch the ball.</p>
+      </section>
+    </main>
+
+    <div class="zone" id="zone" hidden>
+      <div class="zone-inner">
+        <button class="close" id="zoneClose" aria-label="Close">✕</button>
+        <div class="zone-steps" id="zoneSteps"></div>
+        <div class="zone-body" id="zoneBody"></div>
+        <div class="zone-footer">
+          <label class="chk"><input type="checkbox" id="voiceChk" checked /> Voice</label>
+          <button id="zoneSkip">Skip step →</button>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
